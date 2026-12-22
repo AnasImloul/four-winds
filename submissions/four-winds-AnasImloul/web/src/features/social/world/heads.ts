@@ -2,7 +2,7 @@
 // and fade. Both follow whoever they belong to as they walk.
 
 import type { Context } from '../../../core/context.js';
-import { SPRITE_SCALE, sheet } from '../../../render/sprites.js';
+import { uiSheetPath, SPRITE_SCALE, sheet } from '../../../render/sprites.js';
 import { bubble, labelPx } from '../../../render/worldtext.js';
 import { UNIT } from '../../../world/grid.js';
 
@@ -34,7 +34,7 @@ export function installHeads({ bus, render, commands }: Context): void {
     for (const [id, e] of shown) {
       const t = now - e.at;
       if (t > EMOTE_MS) { shown.delete(id); continue; }
-      const p = commands.run('ninjas.at', id), img = sheet(`emote/emote${e.emote + 1}.png`);
+      const p = commands.run('ninjas.at', id), img = sheet(uiSheetPath(`Emote/emote${e.emote + 1}.png`));
       if (!p || !img) continue;
       const pop = t < POP_MS ? popScale(t / POP_MS) : 1, bob = Math.sin(t / 180) * 1.2 * zoom;
       const k = Math.max(2, Math.round(zoom * K * 0.6)) * pop, w = img.naturalWidth * k, h = img.naturalHeight * k;

@@ -1,6 +1,6 @@
 use super::spawn::spawn;
 use super::*;
-use crate::net::{self, RX_BATCH};
+use crate::net;
 use crate::post::Claim;
 use crate::world::{Name, NAME_MAX};
 use std::hash::BuildHasher;
@@ -21,7 +21,7 @@ impl Worker {
                         self.on_datagram(q, addr, d);
                     }
                 }
-                if n < RX_BATCH {
+                if n < rx.capacity() {
                     break;
                 }
             }
@@ -255,6 +255,7 @@ impl Worker {
             w.alive.set(slot, 1);
             w.id.set(slot, id);
             w.name.set(slot, name);
+            w.info.set(slot, pack::Info::new(id, &name));
             w.x.set(slot, x);
             w.y.set(slot, y);
             w.rec.set(slot, encode_rec(id, x, y, clan << 6));

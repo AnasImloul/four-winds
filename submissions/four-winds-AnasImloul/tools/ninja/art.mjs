@@ -2,7 +2,7 @@
 // cuts, and the pack's 47-tile blob autotiles. Every blob in TilesetFloor and TilesetWater shares one layout: the
 // tile for a cell of the blob's fill picked by which of its 8 neighbours lie outside it (BLOB below).
 
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Img, readPNG } from '../lib.mjs';
 
@@ -13,7 +13,7 @@ export const T = 16;
 const sheets = new Map();
 /** A sheet by its path under art/free/ninja (Backgrounds/Tilesets/ is the default folder). */
 export function sheet(name) {
-  if (!sheets.has(name)) sheets.set(name, readPNG(join(NINJA, name.includes('/') ? name : `Backgrounds/Tilesets/${name}.png`)));
+  if (!sheets.has(name)) sheets.set(name, readPNG(resolve(NINJA, name.endsWith('.png') ? name : `Backgrounds/Tilesets/${name}.png`)));
   return sheets.get(name);
 }
 

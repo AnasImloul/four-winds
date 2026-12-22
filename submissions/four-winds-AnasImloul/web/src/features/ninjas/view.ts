@@ -7,7 +7,7 @@ import type { Context } from '../../core/context.js';
 import type { Frozen } from '../../core/store.js';
 import { MODE } from '../../net/index.js';
 import type { Painter } from '../../render/painter.js';
-import { clanRing, drawChar, drawTurned, shadow, SPRITE_SCALE, type Pose } from '../../render/sprites.js';
+import { uiSheetPath, clanRing, drawChar, drawTurned, shadow, SPRITE_SCALE, type Pose } from '../../render/sprites.js';
 import { UNIT } from '../../world/grid.js';
 import { ninjaAt, type Ninja } from './model.js';
 import { Pets } from './pets.js';
@@ -112,7 +112,7 @@ export function installNinjaView(ctx: Context): void {
       f.g.save();
       f.g.translate(Math.round(x), Math.round(y));
       f.g.scale(Math.max(0.2, spin), 1);
-      drawTurned(f.g, 'icons/GoldCoin.png', 0, 0, 0, K);
+      drawTurned(f.g, uiSheetPath('items/Treasure/GoldCoin.png'), 0, 0, 0, K);
       f.g.restore();
     }
   });

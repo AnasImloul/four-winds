@@ -6,7 +6,7 @@
 
 | Location | Contents |
 | --- | --- |
-| `art/free/ninja/Backgrounds/` | Source sheets for the island generator |
+| `art/free/ninja/Backgrounds/` | Source sheets for the island generator, which also reads the shared flags in `web/src/render/ninja/flags/` |
 | `web/src/features/terrain/art/` and `web/src/features/map/chart.png` | Generated terrain, props and the island chart |
 | `web/src/render/ninja/` and `web/src/ui/ninja/` | Characters, creatures, effects, interface art and the bitmap display font |
 | `web/src/audio/ninja/` | Music and resampled effects with a [copy of CC0](../web/src/audio/ninja/LICENSE.txt) |

@@ -46,7 +46,7 @@ Every cell spans 25 world units. Layer 0 is walking, layer 1 is the shrine rooft
 
 Edit TypeScript in `web/src`. Keep each module under 250 lines. The boundary checker reports import cycles, calls into another feature’s internals and stylesheet URLs that no longer resolve. Each feature registers its state, commands, events, assets and views through its public entry point. Import another feature through its index. Shared code stays independent of individual features. Keep wire operations in `net/` and route input through the shared bindings.
 
-The bridge serves compiled modules from `web/js` and loads styles, images, audio and templates from `web/src`. Keep both directories. Run `npm run check`, `npm test` and `npm run client` after a change. The build removes stale modules from `web/js`. Retain the original browser storage keys for existing players.
+The bridge serves compiled modules from `web/js` and loads styles, images, audio and templates from `web/src`. Only the source is tracked. Run `npm ci` and `npm run client` before serving a fresh checkout, or use `./build.sh` for the full build. Run `npm run check`, `npm test` and `npm run client` after a change. The build removes stale modules from `web/js`. Retain the original browser storage keys for existing players.
 
 ## Verify the server
 

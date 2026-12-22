@@ -1,4 +1,4 @@
-import { sheet } from '../../render/sprites.js';
+import { uiSheetPath, sheet } from '../../render/sprites.js';
 import { multiplier, pose, rank, ROUND, wave, type Kind, type Round } from './model.js';
 import { cream, disc, gold, ink, lantern, rect, type Pen } from './scenery.js';
 
@@ -168,7 +168,7 @@ export function paint(g: Pen, bg: HTMLCanvasElement, round: Round, ms: number, t
   for (const i of round.impacts) {
     const age = ms - i.at, c = i.points > 0 ? gold : '#ff7460';
     if (age < 110) {
-      const f = age / 110, star = sheet('icons/Shuriken.png');
+      const f = age / 110, star = sheet(uiSheetPath('items/Projectile/Shuriken.png'));
       for (let j = 0; j < 12; j++) {
         const u = Math.max(0, f - j / 40);
         rect(g, cx + (i.x - cx) * u, h + (i.y - h) * u, 2, 2, j < 5 ? cream : gold);

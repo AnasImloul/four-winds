@@ -2,7 +2,7 @@
 // circles on the ground, a seeded random for things that should flicker the same way twice.
 
 import type { Painter } from '../../../render/painter.js';
-import { drawStrip, framesIn, SPRITE_SCALE } from '../../../render/sprites.js';
+import { uiSheetPath, drawStrip, framesIn, SPRITE_SCALE } from '../../../render/sprites.js';
 import { UNIT } from '../../../world/grid.js';
 
 export const K = SPRITE_SCALE;
@@ -33,8 +33,9 @@ export type Art = (typeof ART)[keyof typeof ART];
 
 /** Icons and projectiles drawn whole (drawTurned). */
 export const ICON = {
-  shuriken: 'icons/Shuriken.png', kunai: 'fx/Projectile/Kunai.png', bomb: 'icons/Bomb.png', caltrop: 'icons/Caltrop.png',
-  crate: 'icons/CrateDynamite.png', dynamite: 'icons/Dynamite.png',
+  shuriken: uiSheetPath('items/Projectile/Shuriken.png'), kunai: 'fx/Projectile/Kunai.png',
+  bomb: uiSheetPath('items/Projectile/Bomb.png'), caltrop: uiSheetPath('items/Projectile/Caltrop.png'),
+  crate: uiSheetPath('items/Projectile/CrateDynamite.png'), dynamite: uiSheetPath('items/Projectile/Dynamite.png'),
 } as const;
 
 /** Plays a sheet once: frame by `t` (ms) at `frameMs` each, holding the last. */

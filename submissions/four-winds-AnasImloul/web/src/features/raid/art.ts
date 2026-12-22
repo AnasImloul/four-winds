@@ -1,16 +1,11 @@
-// The raid's look and words: each boss's portrait (Faceset, copied beside this feature), its name, and the village an
-// oni marches on.
-
 import type { Point } from '../../content/data.js';
 import { clanOf, spriteName, type Game } from '../../content/fourwinds.js';
-import { relativeTo } from '../../core/assets.js';
-
-const own = relativeTo(import.meta.url);
+import { ninjaArt } from '../../render/sprites.js';
 
 export const bossName = (g: Game, boss: number): string => g.oni.bosses[boss]?.name ?? 'The oni';
 
 /** The URL of a boss's portrait. */
-export const bossFace = (g: Game, boss: number): string => own.url(`art/${spriteName(g.oni.bosses[boss]?.sprite ?? 'Boss/GiantRedSamurai')}.png`);
+export const bossFace = (g: Game, boss: number): string => ninjaArt(`boss/${spriteName(g.oni.bosses[boss]?.sprite ?? 'Boss/GiantRedSamurai')}/Faceset.png`);
 
 /** A boss's portrait as an image, for drawing on the canvas. */
 const faces = new Map<string, HTMLImageElement>();

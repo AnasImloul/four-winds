@@ -82,6 +82,7 @@ pub struct Shared {
     /// developer mode (FOURWINDS_DEV=1): DEV frames work
     pub dev: bool,
     pub world: World,
+    pub tuning: crate::net::Tuning,
     pub map: TerrainMap,
     pub seed: u64,
     pub barrier: Barrier,
@@ -129,6 +130,8 @@ pub struct Lend {
     /// workers serving one of these chunks right now; the owner waits for none before it leaves phase C
     busy: AtomicU32,
     sess: AtomicPtr<Option<Session>>,
+    /// Optional permutation of live session indices, published with claim.
+    order: Box<[AtomicUsize]>,
     len: AtomicUsize,
     /// what the stolen full scans sent, per phase
     sums: [AtomicU64; FAR_EVERY as usize],
@@ -143,17 +146,39 @@ enum Take {
 }
 
 impl Lend {
-    pub fn new(fds: Vec<i32>) -> Self {
-        Lend { fds, ..Default::default() }
+    pub fn new(order_len: usize, fds: Vec<i32>) -> Self {
+        let order = (0..order_len).map(|_| AtomicUsize::new(0)).collect();
+        Lend { fds, order, ..Default::default() }
     }
 
-    fn open(&self, tick: u32, sessions: &mut [Option<Session>]) {
+    fn session_index(&self, i: usize) -> usize {
+        if self.order.is_empty() { i } else { self.order[i].load(Relaxed) }
+    }
+
+    fn open(&self, tick: u32, sessions: &mut [Option<Session>], grid: &[u32], base: usize, slots: &[u32]) {
+        // The grid contains each live slot once. Each slot belongs to one
+        // session, so distinct chunk indices still grant exclusive access.
+        let len = if self.order.is_empty() {
+            sessions.len()
+        } else {
+            let mut n = 0;
+            for &slot in grid {
+                if let Some(&i) = slots.get((slot as usize).wrapping_sub(base)) {
+                    let i = i as usize;
+                    assert!(i < sessions.len());
+                    debug_assert_eq!(sessions[i].as_ref().unwrap().player.as_ref().unwrap().slot, slot as usize);
+                    self.order[n].store(i, Relaxed);
+                    n += 1;
+                }
+            }
+            n
+        };
         self.sess.store(sessions.as_mut_ptr(), Relaxed);
-        self.len.store(sessions.len(), Relaxed);
+        self.len.store(len, Relaxed);
         for a in &self.sums {
             a.store(0, Relaxed);
         }
-        let chunks = sessions.len().div_ceil(CHUNK) as u64;
+        let chunks = len.div_ceil(CHUNK) as u64;
         assert!(chunks < 1 << 20);
         self.claim.store((tick as u64 & 0xFF_FFFF) << 40 | chunks << 20, Release);
     }
@@ -276,8 +301,8 @@ impl<'a> Fan<'a> {
         let te = packer::tick_end(tick, p.move_seq, p.x, p.y, p.flags, p.layer);
         for &k in &vs.enters {
             let k = k as usize;
-            let name = unsafe { w.name.get(gslot[k] as usize) };
-            pack::info(&mut s.rel, gid[k], &name[1..1 + name[0] as usize]);
+            let info = unsafe { w.info.get(gslot[k] as usize) };
+            s.rel.extend_from_slice(info.bytes());
             // a plain ninja in its clan's own colours needs no LOOK: the client knows it from the clan bits
             if glook[k] != flag_clan(grec[k][12]) as u32 && gfresh[k] == 0 {
                 pack::look(&mut s.rel, gid[k], glook[k]);
@@ -304,7 +329,7 @@ impl<'a> Fan<'a> {
         }
         let buf = &mut tx.buf;
         let base = buf.len();
-        let mut pk = Packer::new(buf, s.id, s.recv_next, tick, s.next_seq);
+        let mut pk = Packer::new(buf, s.id, s.recv_next, tick, s.next_seq, tx.segment);
         for m in s.out.iter_mut() {
             if m.sent != NEVER && tick.wrapping_sub(m.sent) < RESEND_TICKS {
                 continue;
@@ -329,7 +354,9 @@ impl<'a> Fan<'a> {
             let mut at = 0;
             while at + 3 <= un.len() {
                 let len = u16::from_le_bytes([un[at], un[at + 1]]) as usize + 2;
-                pk.frame(buf, &un[at..at + len]);
+                if pk.frame(buf, &un[at..at + len]) {
+                    sent.kind[metrics::UNRELIABLE_GAME] += len as u64;
+                }
                 at += len;
             }
             un.clear();
@@ -469,6 +496,9 @@ impl Worker {
         let wild = (idx == 0).then(|| Wild::new(sh.seed));
         Worker {
             idx,
+            rx: Some(Rx::new(sh.tuning.rx_batch)),
+            tx: Tx::new(&sh.tuning),
+            lend_tx: Tx::new(&sh.tuning),
             sh,
             _socks: socks,
             fds,
@@ -503,9 +533,6 @@ impl Worker {
             tick: 0,
             step: 0,
             online: 0,
-            rx: Some(Rx::new()),
-            tx: Tx::new(),
-            lend_tx: Tx::new(),
             pool: Vec::new(),
             vs: view::Scratch::default(),
             phases: [0; FAR_EVERY as usize],
@@ -521,9 +548,9 @@ impl Worker {
     /// snapshot. Phase B (leader): the grid. Phase C: every viewer's tick,
     /// packed and sent. Barriers between A, B and C; C of one tick may overlap
     /// A of the next on another worker, which is why C reads only the grid
-    /// (and names, whose slots are never reused within a tick).
+    /// and immutable identity data. Retired slots wait a tick before reuse.
     pub fn run(mut self) {
-        clock::pin_to_cpu(self.idx);
+        if self.sh.tuning.pin { clock::pin_to_cpu(self.idx); }
         #[cfg(feature = "tick-trace")]
         let mut rows = Vec::with_capacity(36_000);
         loop {
@@ -952,14 +979,22 @@ impl Worker {
     fn phase_c(&mut self) {
         let (tick, sh) = (self.tick, self.sh.clone());
         let me = &sh.lend[self.idx];
-        me.open(tick, &mut self.sessions);
+        // Phase B completed the grid before the second barrier.
+        let grid = if sh.tuning.spatial {
+            let w = &sh.world;
+            unsafe { &w.gslot.slice()[..w.cell_start.get(w.cell_start.len() - 1) as usize] }
+        } else {
+            &[]
+        };
+        me.open(tick, &mut self.sessions, grid, self.slot_base, &self.slot_sess);
         #[cfg(feature = "tick-trace")]
         let views = self.sent.part_ns[metrics::PART_VIEW];
         let fan = Fan::new(&sh, tick, self.step);
         let base = me.sess.load(Relaxed);
         let mut sums = [0u64; FAR_EVERY as usize];
         while let Take::Got(r) = me.take(tick) {
-            for i in r {
+            for j in r {
+                let i = me.session_index(j);
                 let Some(s) = (unsafe { &mut *base.add(i) }).as_mut() else { continue };
                 if let Some((ph, cost)) = fan.serve(i, s, &mut self.vs, &mut self.pool, &mut self.sent, &mut self.tx, &self.fds, Some(&mut self.phases)) {
                     sums[ph] += cost;
@@ -1016,7 +1051,8 @@ impl Worker {
                         }
                     };
                     let base = l.sess.load(Relaxed);
-                    for i in r {
+                    for j in r {
+                        let i = l.session_index(j);
                         let Some(s) = (unsafe { &mut *base.add(i) }).as_mut() else { continue };
                         if let Some((ph, cost)) = fan.serve(i, s, &mut self.vs, &mut self.pool, &mut self.sent, &mut self.lend_tx, &l.fds, None) {
                             l.sums[ph].fetch_add(cost, Relaxed);

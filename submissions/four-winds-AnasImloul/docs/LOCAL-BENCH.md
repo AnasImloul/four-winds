@@ -31,3 +31,24 @@ Save a baseline executable outside the source tree before rebuilding. Use identi
 The driver prints a temporary results directory. Start with `report.md` and inspect individual runs in `summary.csv`. Check each trial's `run.json`, `server.log`, `bot.log` and `bot.json` before drawing conclusions. A completed driver run can include a failing bot verdict.
 
 For an unexpected stall, the server's optional `tick-trace` feature records diagnostic timings. Keep instrumented runs separate from release results. The bot counts missed ticks per player, while a server log counts skipped simulation slots. Compare those rates only after accounting for the different units.
+
+## Compare network settings
+
+The benchmark driver can compare two configurations of the same executable. The baseline runs with defaults. Only the candidate receives the overrides, which are saved in its `run.json`. Change one setting per comparison. For example, to test serving nearby viewers together while retaining work stealing, run
+
+```sh
+python3 -B tools/bench/run.py --scenarios game --rounds 3 --seconds 130 \
+  --baseline target/release/mmo-server --spatial 1
+```
+
+| Driver flag | Server environment variable | Default | Other values |
+| --- | --- | --- | --- |
+| `--spatial` | `FOURWINDS_SPATIAL` | 0, session order | 1, grid order |
+| `--flush` | `FOURWINDS_FLUSH` | 256 KiB | 64 or 128 KiB |
+| `--rx` | `FOURWINDS_RX` | 64 datagrams | 256 datagrams |
+| `--segment` | `FOURWINDS_SEGMENT` | 1395 bytes, exactly 105 position records plus headers | 1400 bytes |
+| `--pin` | `FOURWINDS_PIN` | 1, pin Linux workers | 0, let Linux schedule workers |
+
+The transmit queue also flushes at 64 clients. The receive setting controls the size of a Linux `recvmmsg` call. Other systems receive one datagram per syscall. Only Linux exercises CPU affinity and UDP segmentation offload.
+
+For a separate diagnostic run, set `METRICS_PORT` on a standalone server and sample `/metrics` before and after each shrine move. The `unreliable_game` series in `starfall_sent_bytes_by_kind_total` counts packed game updates such as vitals, shrine and creature frames. The per-message reliable counters include INFO frames and game events. Compare counter differences over equal tick ranges. Metrics sampling adds work, so leave it disabled for timing comparisons.

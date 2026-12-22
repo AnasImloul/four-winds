@@ -43,7 +43,7 @@
   image-rendering: pixelated;
 }
 .tab:is(:hover, .sel) { border-image-source: url(ninja/wood/tab_hover.png); color: var(--ink); text-shadow: none; outline: none; }
-.tab.on { border-image-source: url(ninja/wood/tab_selected.png); color: var(--ink); text-shadow: none; }
+.tab.on { border-image-source: url(ninja/wood/tab.png); color: var(--ink); text-shadow: none; }
 .tab:is(:disabled, [disabled]) { border-image-source: url(ninja/wood/tab_disabled.png); cursor: default; }
 
 .cell {

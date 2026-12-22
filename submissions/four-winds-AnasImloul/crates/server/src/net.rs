@@ -6,14 +6,40 @@ use std::time::Instant;
 use tide::udp::DGRAM_MAX;
 
 const SOCK_BUF: libc::c_int = 32 << 20;
-pub const RX_BATCH: usize = 64;
+
+/// Read once at startup. Restrict packet sizes to layouts supported by the packer.
+#[derive(Debug)]
+pub struct Tuning {
+    pub rx_batch: usize,
+    pub flush_kib: usize,
+    pub segment: usize,
+    pub spatial: bool,
+    pub pin: bool,
+}
+
+impl Tuning {
+    pub fn configured() -> Self {
+        fn setting(key: &str, choices: &[usize]) -> usize {
+            let Ok(value) = std::env::var(key) else { return choices[0] };
+            value.parse().ok().filter(|n| choices.contains(n))
+                .unwrap_or_else(|| panic!("{key} must be one of {choices:?}"))
+        }
+        Self {
+            rx_batch: setting("FOURWINDS_RX", &[64, 256]),
+            flush_kib: setting("FOURWINDS_FLUSH", &[256, 128, 64]),
+            // A DATA header, a STATE header and 105 records fit without padding.
+            segment: setting("FOURWINDS_SEGMENT", &[1395, DGRAM_MAX]),
+            spatial: setting("FOURWINDS_SPATIAL", &[0, 1]) != 0,
+            pin: setting("FOURWINDS_PIN", &[1, 0]) != 0,
+        }
+    }
+}
+
 const RX_BUF: usize = 2048;
 /// Segments per UDP GSO message: the kernel allows 64, and the IP packet must stay under 64 KB (46 * 1400 + 28).
 #[cfg(target_os = "linux")]
 const MAX_SEGS: usize = 46;
 const FLUSH_CLIENTS: usize = 64;
-/// Small enough that a batch is still in L2 (shared by two workers on one core) when the kernel copies it.
-const FLUSH_BYTES: usize = 256 << 10;
 
 pub fn bind(ip: Ipv4Addr, port: u16) -> io::Result<UdpSocket> {
     let s = UdpSocket::bind(SocketAddrV4::new(ip, port))?;
@@ -300,26 +326,28 @@ pub struct Rx {
 }
 
 impl Rx {
-    pub fn new() -> Self {
+    pub fn new(batch: usize) -> Self {
         Rx {
-            buf: vec![0; RX_BATCH * RX_BUF],
-            names: vec![unsafe { std::mem::zeroed() }; RX_BATCH],
-            lens: vec![0; RX_BATCH],
+            buf: vec![0; batch * RX_BUF],
+            names: vec![unsafe { std::mem::zeroed() }; batch],
+            lens: vec![0; batch],
             #[cfg(target_os = "linux")]
-            iovs: vec![libc::iovec { iov_base: std::ptr::null_mut(), iov_len: 0 }; RX_BATCH],
+            iovs: vec![libc::iovec { iov_base: std::ptr::null_mut(), iov_len: 0 }; batch],
             #[cfg(target_os = "linux")]
-            hdrs: (0..RX_BATCH).map(|_| unsafe { std::mem::zeroed() }).collect(),
+            hdrs: (0..batch).map(|_| unsafe { std::mem::zeroed() }).collect(),
         }
     }
+
+    pub fn capacity(&self) -> usize { self.lens.len() }
 
     pub fn get(&self, i: usize) -> (SocketAddrV4, &[u8]) {
         (from_sockaddr(&self.names[i]), &self.buf[i * RX_BUF..i * RX_BUF + self.lens[i]])
     }
 
-    /// Up to RX_BATCH datagrams; a datagram that can't be used gets length 0.
+    /// Up to one batch of datagrams; a datagram that can't be used gets length 0.
     #[cfg(target_os = "linux")]
     pub fn recv(&mut self, fd: i32) -> usize {
-        for i in 0..RX_BATCH {
+        for i in 0..self.lens.len() {
             self.iovs[i] = libc::iovec { iov_base: unsafe { self.buf.as_mut_ptr().add(i * RX_BUF) } as *mut _, iov_len: RX_BUF };
             let h = &mut self.hdrs[i];
             h.msg_hdr = unsafe { std::mem::zeroed() };
@@ -330,7 +358,7 @@ impl Rx {
             h.msg_len = 0;
         }
         loop {
-            let r = unsafe { libc::recvmmsg(fd, self.hdrs.as_mut_ptr(), RX_BATCH as u32, libc::MSG_DONTWAIT, std::ptr::null_mut()) };
+            let r = unsafe { libc::recvmmsg(fd, self.hdrs.as_mut_ptr(), self.lens.len() as u32, libc::MSG_DONTWAIT, std::ptr::null_mut()) };
             if r < 0 {
                 if errno() == libc::EINTR {
                     continue;
@@ -350,7 +378,7 @@ impl Rx {
     #[cfg(not(target_os = "linux"))]
     pub fn recv(&mut self, fd: i32) -> usize {
         let mut n = 0;
-        while n < RX_BATCH {
+        while n < self.lens.len() {
             let mut len = size_of::<libc::sockaddr_in>() as libc::socklen_t;
             #[cfg(all(feature = "scheduler-trace", target_os = "macos"))]
             let trace = crate::scheduler::Probe::start();
@@ -384,7 +412,7 @@ impl Rx {
 
 // ------------------------------------------------------------ send
 
-/// One client's tick: `segs` datagrams of DGRAM_MAX bytes in `buf[off..off+len]`
+/// One client's tick: `segs` datagrams of the configured segment size in `buf[off..off+len]`
 /// (only the last may be shorter).
 struct Out {
     q: usize,
@@ -399,6 +427,8 @@ struct Out {
 /// and handed to the kernel in batches: on Linux one `sendmmsg` per socket,
 /// each client as one UDP GSO message (split every MAX_SEGS segments).
 pub struct Tx {
+    pub segment: usize,
+    flush_bytes: usize,
     pub buf: Vec<u8>,
     outs: Vec<Out>,
     pub bytes: u64,
@@ -419,9 +449,12 @@ pub struct Tx {
 }
 
 impl Tx {
-    pub fn new() -> Self {
+    pub fn new(tuning: &Tuning) -> Self {
+        let flush_bytes = tuning.flush_kib << 10;
         Tx {
-            buf: Vec::with_capacity(FLUSH_BYTES + 512 * DGRAM_MAX),
+            segment: tuning.segment,
+            flush_bytes,
+            buf: Vec::with_capacity(flush_bytes + 512 * DGRAM_MAX),
             outs: Vec::with_capacity(FLUSH_CLIENTS),
             bytes: 0,
             dgrams: 0,
@@ -446,7 +479,7 @@ impl Tx {
     }
 
     pub fn should_flush(&self) -> bool {
-        self.outs.len() >= FLUSH_CLIENTS || self.buf.len() >= FLUSH_BYTES
+        self.outs.len() >= FLUSH_CLIENTS || self.buf.len() >= self.flush_bytes
     }
 
     pub fn flush(&mut self, fds: &[i32]) {
@@ -472,8 +505,8 @@ impl Tx {
             let mut s = 0;
             while s < o.segs {
                 let k = MAX_SEGS.min(o.segs - s);
-                let off = o.off + s * DGRAM_MAX;
-                let len = (o.len - s * DGRAM_MAX).min(k * DGRAM_MAX);
+                let off = o.off + s * self.segment;
+                let len = (o.len - s * self.segment).min(k * self.segment);
                 self.ent.push((off, len, k, o.addr));
                 s += k;
             }
@@ -505,7 +538,7 @@ impl Tx {
                     (*c).cmsg_level = SOL_UDP;
                     (*c).cmsg_type = UDP_SEGMENT;
                     (*c).cmsg_len = libc::CMSG_LEN(2) as _;
-                    std::ptr::write_unaligned(libc::CMSG_DATA(c) as *mut u16, DGRAM_MAX as u16);
+                    std::ptr::write_unaligned(libc::CMSG_DATA(c) as *mut u16, self.segment as u16);
                 }
             }
             self.hdrs.push(libc::mmsghdr { msg_hdr: h, msg_len: 0 });
@@ -539,7 +572,7 @@ impl Tx {
     #[cfg(not(target_os = "linux"))]
     fn send_socket(&mut self, q: usize, fd: i32) {
         for o in self.outs.iter().filter(|o| o.q == q) {
-            for d in self.buf[o.off..o.off + o.len].chunks(DGRAM_MAX) {
+            for d in self.buf[o.off..o.off + o.len].chunks(self.segment) {
                 #[cfg(all(feature = "scheduler-trace", target_os = "macos"))]
                 let trace = crate::scheduler::Probe::start();
                 let r = unsafe {

@@ -4,11 +4,10 @@
 
 import type { Point } from '../../../content/data.js';
 import { clanOf } from '../../../content/fourwinds.js';
-import { relativeTo } from '../../../core/assets.js';
 import type { Context } from '../../../core/context.js';
 import { esc } from '../../../core/dom.js';
 import type { Painter } from '../../../render/painter.js';
-import { SPRITE_SCALE } from '../../../render/sprites.js';
+import { ninjaArt, SPRITE_SCALE } from '../../../render/sprites.js';
 import { label, labelPx } from '../../../render/worldtext.js';
 import { GRID, UNIT } from '../../../world/grid.js';
 import type { Chat } from '../model.js';
@@ -17,8 +16,8 @@ declare module '../../../core/commands.js' {
   interface GameCommands { rally: () => void }
 }
 
-const own = relativeTo(import.meta.url), K = SPRITE_SCALE;
-const FLAGS = ['red', 'blue', 'green', 'yellow'].map((c) => { const i = new Image(); i.src = own.url(`../art/flag-${c}.png`); return i; });
+const K = SPRITE_SCALE;
+const FLAGS = ['red', 'blue', 'green', 'yellow'].map((c) => { const i = new Image(); i.src = ninjaArt(`flags/flag-${c}.png`); return i; });
 /** How recent the mouse must be to aim the ping, in ms. */
 const AIM_FRESH = 20000, EDGE = 46;
 /** World units per pace, for the distance on the arrow. */

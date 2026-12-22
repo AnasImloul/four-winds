@@ -1,6 +1,3 @@
-// Builds the browser client: web/src (TypeScript) compiles to web/js, which is committed, since the boxes that serve
-// the game have no Node. Afterwards, any web/js file whose source is gone is removed, so a deleted module can't linger.
-
 import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';

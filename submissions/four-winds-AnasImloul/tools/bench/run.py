@@ -57,7 +57,9 @@ def run(opt, scenario, label, binary, folder):
     bot = [BIN / 'tide-bot', '--port', '7500', '--seed', str(opt.seed), '--bot-seed', str(opt.bot_seed),
            '--terrain', 'terrain.txt', '--mode', 'hold', '--warmup', 'instant',
            '--count', str(opt.players), '--secs', str(opt.seconds), '--out', folder / 'bot.json']
-    info = dict(scenario=scenario, label=label, server=list(map(str, server)), bot=list(map(str, bot)),
+    tuning = {f'FOURWINDS_{k.upper()}': str(v) for k, v in vars(opt).items()
+              if k in ('rx', 'flush', 'segment', 'spatial', 'pin') and v is not None and label == 'candidate'}
+    info = dict(tuning=tuning, scenario=scenario, label=label, server=list(map(str, server)), bot=list(map(str, bot)),
                 trace=opt.trace, legacy=label == 'baseline' and opt.legacy_baseline, load=os.getloadavg())
     (folder / 'run.json').write_text(json.dumps(info, indent=2))
     with tempfile.TemporaryDirectory(prefix='island-') as saves, contextlib.ExitStack() as stack:
@@ -65,7 +67,7 @@ def run(opt, scenario, label, binary, folder):
             env['FOURWINDS_SAVE_DIR'] = saves
         def start(cmd, log):
             return stack.enter_context(process(cmd, env, folder / log))
-        srv = start(server, 'server.log')
+        srv = stack.enter_context(process(server, {**env, **tuning}, folder / 'server.log'))
         if active:
             bridge = start([BIN / 'tide-bridge', '--listen', '127.0.0.1:8106', '--web', 'web', '--data', 'data'], 'bridge.log')
         time.sleep(2)
@@ -102,6 +104,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--candidate', type=Path, default=ROOT / 'target/release/mmo-server')
     parser.add_argument('--baseline', type=Path)
+    network = parser.add_argument_group('Candidate server overrides')
+    network.add_argument('--rx', type=int, choices=(64, 256))
+    network.add_argument('--flush', type=int, choices=(64, 128, 256), help='Flush threshold in KiB')
+    network.add_argument('--segment', type=int, choices=(1395, 1400))
+    network.add_argument('--spatial', type=int, choices=(0, 1))
+    network.add_argument('--pin', type=int, choices=(0, 1))
     parser.add_argument('--legacy-baseline', action='store_true', help='Baseline ignores recovery frames (phase 6)')
     parser.add_argument('--trace', action='store_true', help='Separate diagnostic binary built with tick-trace')
     parser.add_argument('--scenarios', nargs='+', choices=SCENARIOS, default=list(SCENARIOS))

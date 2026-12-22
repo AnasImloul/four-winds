@@ -62,6 +62,7 @@ fn main() {
         fail(format!("terrain map {terrain} breaks the core map rules: {}", e.join("; ")));
     }
 
+    let tuning = net::Tuning::configured();
     let mut socks: Vec<Vec<UdpSocket>> = (0..workers).map(|_| Vec::new()).collect();
     for k in 0..nports {
         let p = port + k as u16;
@@ -84,10 +85,12 @@ fn main() {
     }
     #[cfg(feature = "tick-trace")]
     if vault.saves.is_none() { saves::install_stop(); }
+    let order_len = if tuning.spatial { per } else { 0 };
     let sh = Arc::new(worker::Shared {
         epoch,
         stopping: AtomicBool::new(false),
         dev,
+        tuning,
         world: world::World::new(per * workers),
         map,
         seed,
@@ -111,9 +114,10 @@ fn main() {
         dev_bell: AtomicBool::new(false),
         bell_step: AtomicU32::new(u32::MAX),
         metrics: metrics::Metrics::default(),
-        lend: socks.iter().map(|ss| worker::Lend::new(ss.iter().map(|s| s.as_raw_fd()).collect())).collect(),
+        lend: socks.iter().map(|ss| worker::Lend::new(order_len, ss.iter().map(|s| s.as_raw_fd()).collect())).collect(),
         timed: std::env::var("METRICS_PORT").is_ok(),
     });
+    eprintln!("network {:?}", sh.tuning);
     sh.metrics.workers.store(workers as u64, std::sync::atomic::Ordering::Relaxed);
     eprintln!(
         "four winds on {bind}:{port}-{} (udp) | {workers} workers | {} player slots | {} yokai, {} oni | terrain {terrain} | hotspot seed {seed}",

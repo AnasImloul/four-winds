@@ -11,10 +11,9 @@ use tide::proto::{S_HOTSPOT, S_INFO, S_LEAVE, S_REJECT, S_RESULT, S_WELCOME};
 
 const PHASES: [&str; 4] = ["a", "b", "c", "done"];
 
-/// Where every byte of a DATA datagram goes. With the first-time reliable frames (counted by message), these add up
-/// to starfall_sent_bytes_total.
-pub const KINDS: [&str; 7] =
-    ["datagram_header", "padding", "reliable_header", "reliable_resend", "state_header", "state_players", "tick_end"];
+/// Packed DATA bytes by kind. Player records are sampled and scaled, so totals are approximate.
+pub const KINDS: [&str; 8] =
+    ["datagram_header", "padding", "reliable_header", "reliable_resend", "state_header", "state_players", "tick_end", "unreliable_game"];
 pub const DGRAM_HEADER: usize = 0;
 pub const PADDING: usize = 1;
 pub const REL_HEADER: usize = 2;
@@ -22,6 +21,7 @@ pub const REL_RESEND: usize = 3;
 pub const STATE_HEADER: usize = 4;
 pub const STATE_PLAYERS: usize = 5;
 pub const TICK_END: usize = 6;
+pub const UNRELIABLE_GAME: usize = 7;
 
 /// Where phase C's time goes, summed over workers: all of it, building views, and handing batches to the kernel
 /// (packing is the rest).

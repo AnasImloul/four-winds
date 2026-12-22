@@ -17,6 +17,8 @@ export const faceArt = (name: string): string => ninjaArt(`face/${name}.png`);
 /** A character's whole sheet, by its sprite name. */
 export const charArt = (name: string): string => ninjaArt(`char/${name}.png`);
 
+export const uiSheetPath = (path: string): string => `../../ui/ninja/${path}`;
+
 const cache = new Map<string, HTMLImageElement>();
 
 /** A sheet by its path under render/ninja/, or null while it loads or if it isn't there. */

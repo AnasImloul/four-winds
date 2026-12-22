@@ -2,9 +2,10 @@
 // cells it takes, packed into one sheet (props.png) the client draws from. Buildings are kinds too, made here from
 // house pieces (a dojo with its sign, say).
 
+import { join } from 'node:path';
 import { moonCourt } from './shrines.mjs';
 import { Img } from '../lib.mjs';
-import { T, cut, sheet } from './art.mjs';
+import { ROOT, T, cut, sheet } from './art.mjs';
 
 const N = 'TilesetNature', H = 'TilesetHouse', D = 'TilesetDesert', E = 'TilesetElement', FD = 'TilesetFloorDetail', VO = 'TilesetVolcano', VA = 'TilesetVillageAbandoned';
 
@@ -56,7 +57,7 @@ export const KINDS = {
   ...Object.fromEntries([...Array(8)].map((_, k) => [`tuft${k}`, [FD, k, 2, 1, 1, { flat: true }]])),
   ...Object.fromEntries([...Array(8)].map((_, k) => [`tuftsnow${k}`, [FD, k, 3, 1, 1, { flat: true }]])),
   // Animated.
-  ...Object.fromEntries(['Red', 'Blue', 'Green', 'Yellow', 'White'].map((c) => [`flag_${c.toLowerCase()}`, [`Backgrounds/Animated/Flag/Flag${c}16x16.png`, 0, 0, 1, 1, { frames: 4 }]])),
+  ...Object.fromEntries(['Red', 'Blue', 'Green', 'Yellow', 'White'].map((c) => [`flag_${c.toLowerCase()}`, [join(ROOT, 'web/src/render/ninja/flags', `flag-${c.toLowerCase()}.png`), 0, 0, 1, 1, { frames: 4 }]])),
   watermill: ['Backgrounds/Animated/WaterMill/Watermill_A_34x36.png', 0, 0, 34, 36, { px: true, frames: 3, foot: [2, 1] }],
   boat: ['Backgrounds/Vehicles/Boat.png', 0, 0, 80, 32, { px: true, foot: [0, 0], sort: -16 }],
   // Buildings: footprints are their bottom `depth` rows; door columns are counted from the left.

@@ -44,9 +44,9 @@ See the [player guide](docs/NINJA-DESIGN.md) for clan matchups, scrolls, raids, 
 
 The submission contains a Rust UDP server and a TypeScript client compiled to browser modules. The challenge's WebSocket bridge serves the client and relays messages. Run commands from the submission folder. The examples use the bridge and bot from the surrounding challenge checkout.
 
-On a clean Ubuntu 24.04 machine, the challenge runs `install.sh` once as root. It installs Rust 1.100.1 if Cargo is absent. If you already have Rust, use the matching toolchain for the bundled LLVM profile. Run the remaining commands as a normal user.
+On a clean Ubuntu 24.04 machine, the challenge runs `install.sh` once as root. It installs Node.js 22.24.0 for the build and Rust 1.100.1 if Cargo is absent. If you already have Rust, use the matching toolchain for the bundled LLVM profile. After the challenge applies its Linux tuning, the optional root script `setup.sh` raises the receive and send buffer limits to at least 32 MiB. Run the build and server as a normal user.
 
-Build the server and the two challenge tools once.
+On other systems, use Node.js 22.24.0 with npm and Rust 1.100.1. Build the browser client, server and two challenge tools once. The build installs the locked client dependencies with `npm ci` and generates `web/js/` from TypeScript. Keep the generated directory alongside `web/src/` when serving the game.
 
 ```sh
 ./build.sh
@@ -75,7 +75,7 @@ For conformance, start a fresh server with the same port and seed as above. Keep
   --port 7100 --seed 42 --terrain terrain.txt
 ```
 
-The committed browser client needs no Node.js installation to play. For development, use Node.js 22.4 or newer and npm. The Rust test suite also uses Node for the shared simulation parity check.
+Node.js is needed for development and the initial build. The built client runs in the browser without Node.js. The Rust test suite also uses Node for the shared simulation parity check.
 
 ```sh
 npm ci
@@ -90,12 +90,12 @@ cargo run --release --locked --manifest-path tools/ninja/validate/Cargo.toml
 
 - Workers process their own connections and publish positions to a shared spatial index. Every player inhabits the same world, regardless of worker or UDP port.
 - The visibility pass checks nearby cells, updates close players every tick and spreads more distant updates across four ticks. On supported CPUs, AVX-512 filters candidate positions in batches.
-- The packet builder groups visible records into runs and batches UDP I/O on Linux. Profile saves and dojo replay work run outside the main simulation loop.
+- The server encodes each player’s INFO frame at join and reuses it whenever that player enters another view. The packet builder groups visible records into runs and batches UDP I/O on Linux. Profile saves and dojo replay work run outside the main simulation loop.
 - Eight shrine sites have broad, walkable approaches. The spawn sequence leaves the gathering areas and their connecting routes clear. Water and lava still reward exploration away from the route.
 
 ## Profile-guided optimization
 
-`build.sh` first compiles the server from source for the host CPU. It then uses [the LLVM profile](pgo/mmo-server.profdata) to guide a second compilation. The profile contains execution counts collected from an instrumented Four Winds server during a multiplayer run on an AWS c6in.2xlarge. It predates the final shrine placement update. Both builds use the checked-in Rust source and the same locked dependencies.
+`build.sh` first compiles the server from source for the host CPU. It then uses [the LLVM profile](pgo/mmo-server.profdata) to guide a second compilation. The profile contains execution counts from a December 23, 2026 training run on an AWS c6in.2xlarge with eight perimeter shrines, cached INFO frames and 1,395-byte segments. The instrumented server warmed up from 22,000 bots and trained at 24,000 for five minutes. The training run missed the hold thresholds. The optimized server needs a separate benchmark to establish its capacity. Both builds use the checked-in Rust source and the same locked dependencies.
 
 The profile is compiler input. It contains no executable server. The installer pins Rust 1.100.1 to match the recording toolchain. The build uses the profile checksum in the compiler flags so Cargo rebuilds when the profile changes.
 

@@ -1,7 +1,12 @@
 #!/usr/bin/env bash
-# Builds the server. Runs as a normal user from inside this folder (10-minute limit).
+# Builds the browser client and server. Runs as a normal user from inside this folder (10-minute limit).
 set -euo pipefail
 cd "$(dirname "$0")"
+export PATH="/opt/four-winds-node-22.24.0/bin:$PATH"
+npm ci --ignore-scripts --no-audit --no-fund --include=dev --include=optional
+npm run client
+test -s web/js/main.js
+
 # Built on the box that runs it, so for its own CPU (AVX-512 on the scoring box).
 RUSTFLAGS="-C target-cpu=native" cargo build --release --locked -p mmo-server
 # Profile-guided build from pgo/mmo-server.profdata (recorded on the scoring box type). run.sh falls back to the plain

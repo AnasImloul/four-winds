@@ -54,10 +54,11 @@ unsafe fn put(buf: &mut Vec<u8>, b: &[u8]) {
     }
 }
 
-/// Writes one client's tick into `buf` as DGRAM_MAX-byte DATA datagrams
+/// Writes one client's tick into `buf` as fixed-stride DATA datagrams
 /// (zero-padded except the last), in the order the protocol wants:
 /// reliable messages, then STATE records, then TICK_END.
 pub struct Packer {
+    segment: usize,
     base: usize,
     start: usize,
     nrel_at: usize,
@@ -74,9 +75,10 @@ pub struct Packer {
 }
 
 impl Packer {
-    pub fn new(buf: &mut Vec<u8>, session: u32, ack: u32, tick: u32, rel_next: u32) -> Self {
+    pub fn new(buf: &mut Vec<u8>, session: u32, ack: u32, tick: u32, rel_next: u32, segment: usize) -> Self {
+        assert!((1395..=DGRAM_MAX).contains(&segment));
         buf.reserve(TICK_MAX);
-        let mut p = Packer { base: buf.len(), start: 0, nrel_at: 0, nrel: 0, segs: 0, st_at: NONE, st_n: 0, hdr: (session, ack, tick, rel_next), copy64: *COPY64, pad: 0, rels: 0, states: 0 };
+        let mut p = Packer { segment, base: buf.len(), start: 0, nrel_at: 0, nrel: 0, segs: 0, st_at: NONE, st_n: 0, hdr: (session, ack, tick, rel_next), copy64: *COPY64, pad: 0, rels: 0, states: 0 };
         p.open(buf);
         p
     }
@@ -99,7 +101,7 @@ impl Packer {
 
     #[inline]
     fn room(&self, buf: &[u8]) -> usize {
-        DGRAM_MAX - (buf.len() - self.start)
+        self.segment - (buf.len() - self.start)
     }
 
     fn close_state(&mut self, buf: &mut [u8]) {
@@ -206,6 +208,7 @@ impl Packer {
 
     pub fn frame(&mut self, buf: &mut Vec<u8>, f: &[u8]) -> bool {
         self.close_state(buf);
+        assert!(f.len() <= self.segment - DATA_HDR);
         if f.len() > self.room(buf) && !self.next(buf, SEGS_ALL) {
             return false;
         }
@@ -218,7 +221,7 @@ impl Packer {
         self.close_state(buf);
         set_nrel(buf, self.nrel_at, self.nrel);
         for k in 0..self.segs {
-            buf[self.base + k * DGRAM_MAX + NSEG_AT] = self.segs as u8;
+            buf[self.base + k * self.segment + NSEG_AT] = self.segs as u8;
         }
         self.segs
     }
@@ -235,4 +238,31 @@ pub fn tick_end(tick: u32, move_seq: u32, x: f32, y: f32, flags: u8, layer: u8) 
     f[19] = flags;
     f[20] = layer;
     f
+}
+
+#[test]
+fn full_state_segments_preserve_records_and_tick_end() {
+    let recs: Vec<_> = (0..215).map(|i| [i as u8; STATE_RECORD]).collect();
+    let end = tick_end(8, 9, 0., 0., 0, 0);
+    for segment in [1395, DGRAM_MAX] {
+        let mut buf = vec![0xff; 37];
+        let mut pk = Packer::new(&mut buf, 1, 1, 8, 1, segment);
+        assert_eq!(pk.records_runs(&mut buf, &recs, &[[0, 20], [20, 195]]), 215);
+        assert!(pk.frame(&mut buf, &end));
+        assert_eq!(pk.finish(&mut buf), 3);
+        for (i, d) in buf[37..].chunks(segment).enumerate() {
+            let data = tide::udp::parse_data(d).unwrap();
+            assert_eq!((data.seg, data.nseg, data.tick), (i as u8, 3, 8));
+            let rows = &recs[i * 105..recs.len().min((i + 1) * 105)];
+            let (frame, tail) = data.unrel.split_at(STATE_HDR + rows.len() * STATE_RECORD);
+            assert_eq!(frame[2], S_STATE);
+            assert_eq!(&frame[STATE_HDR..], rows.as_flattened());
+            if i == 2 {
+                assert_eq!(tail, end);
+            } else {
+                assert!(tail.is_empty());
+                assert_eq!(&d[1395..], vec![0; segment - 1395]);
+            }
+        }
+    }
 }

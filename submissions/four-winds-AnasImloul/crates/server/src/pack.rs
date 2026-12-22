@@ -40,11 +40,37 @@ pub fn reject(out: &mut Vec<u8>, op: u8, reason: u8) {
     end(out, a);
 }
 
-pub fn info(out: &mut Vec<u8>, id: u32, name: &[u8]) {
-    let a = begin(out, S_INFO);
-    out.u32(id);
-    put_name(out, name);
-    end(out, a);
+/// Complete wire frame, immutable for the lifetime of a player slot.
+#[derive(Clone, Copy, Default)]
+pub struct Info([u8; 8 + crate::world::NAME_MAX]);
+
+impl Info {
+    pub fn new(id: u32, name: &Name) -> Self {
+        let mut b = Self::default();
+        b.0[0] = 6 + name[0]; // opcode + id + length-prefixed name
+        b.0[2] = S_INFO;
+        b.0[3..7].copy_from_slice(&id.to_le_bytes());
+        b.0[7..].copy_from_slice(name);
+        b
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        &self.0[..2 + self.0[0] as usize]
+    }
+}
+
+#[test]
+fn cached_info_matches_wire_encoder() {
+    for n in 0..=crate::world::NAME_MAX {
+        let mut name = [b'x'; crate::world::NAME_MAX + 1];
+        name[0] = n as u8;
+        let mut expected = Vec::new();
+        let a = begin(&mut expected, S_INFO);
+        expected.u32(0x78563412);
+        put_name(&mut expected, &name[1..=n]);
+        end(&mut expected, a);
+        assert_eq!(Info::new(0x78563412, &name).bytes(), expected);
+    }
 }
 
 pub fn leave(out: &mut Vec<u8>, tick: u32, ids: &[u32]) {

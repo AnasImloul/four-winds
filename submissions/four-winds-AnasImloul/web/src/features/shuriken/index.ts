@@ -3,7 +3,7 @@ import { relativeTo } from '../../core/assets.js';
 import { feature } from '../../core/context.js';
 import { $ } from '../../core/dom.js';
 import { MODE } from '../../net/index.js';
-import { sheet } from '../../render/sprites.js';
+import { uiSheetPath, sheet } from '../../render/sprites.js';
 import { rank, Round, ROUND, wave } from './model.js';
 import { paint } from './paint.js';
 import { scenery } from './scenery.js';
@@ -110,7 +110,7 @@ export default feature({
       open() {
         resize();
         sheet('char/NinjaBlue.png');
-        sheet('icons/Shuriken.png');
+        sheet(uiSheetPath('items/Projectile/Shuriken.png'));
         best = ctx.commands.run('ninja.best', 'shuriken') ?? 0;
         stage = 'ready';
         start.textContent = 'Start round';
