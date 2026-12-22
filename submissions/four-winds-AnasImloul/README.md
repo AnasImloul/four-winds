@@ -1,0 +1,104 @@
+# Four Winds
+
+Four ninja clans fight over a moving Moon Shrine on one shared island. You have a minute to reach the ring, drive out rival ninjas and help your clan claim the region. Between bells, defend your village from an oni, take an elder's quest or try for a record at one of five dojos.
+
+![The eight crescent markers form a ring around the Hidden Village](web/src/features/map/chart.png)
+
+## Your first minute
+
+1. Enter a name and choose a clan. Open the map with **M**. The pulsing marker shows the active shrine. The other crescents mark possible destinations.
+2. Follow the gold arrow and stand inside the ring. Your clan scores for every standing member in the ring every half second. Time in the ring counts, even if a rival pushes you out before the bell.
+3. Aim with the pointer. Hold **Space** to throw shuriken, cast **Q** for your clan's jutsu and use **E** to escape in smoke. Press **F** on a shrine platform to climb or descend.
+4. Be in the ring when the bell sounds to collect a reward. A win earns 100 ryo, a scroll and five merit. Other standing participants get 20 ryo. Follow the next arrow or spend your winnings in a village.
+
+### Controls
+
+| Action | Default input |
+| --- | --- |
+| Walk | WASD or arrow keys |
+| Throw, clan jutsu, second jutsu | Left click or Space, right click or Q, R |
+| Smoke bomb, tools, food | E, 1–4, 5–8 |
+| Interact, pull a fortune | F, T |
+| Pouch, wardrobe, quests | I or B, C, J |
+| Map, clan standings | M, K or Tab |
+| Chat, emotes, rally | Enter, G, X |
+| Zoom, guide, menu | + or −, F1, Esc |
+
+On touchscreens, drag with your left thumb to walk. Tap the world to aim, hold the red button to throw and pinch to zoom. The action bar holds your tools and food. The in-game guide reflects your key bindings.
+
+### Around the island
+
+| Dojo | Game | How to play |
+| --- | --- | --- |
+| Hidden Village | Shuriken Master | Aim and throw at moving targets. |
+| Leaf | Bamboo Slash | Swipe through bamboo and avoid bombs. |
+| Storm | Thunder Drums | Strike the two lanes to the beat with F and J or the arrow keys. |
+| Tide | Koi Rush | Tap a lane or use the arrow keys to collect pearls and dodge rocks. |
+| Ember | Ember Leap | Tap or press Space to jump. Jump again in midair to clear taller obstacles. |
+
+Start and finish ranked rounds at the corresponding dojo. The server replays the inputs before it accepts a score. Use a trophy board or the menu to see the daily, weekly and all-time standings. Daily and weekly challenges award ryo automatically.
+
+See the [player guide](docs/NINJA-DESIGN.md) for clan matchups, scrolls, raids, duels and account recovery.
+
+## Run locally
+
+The submission contains a Rust UDP server and a TypeScript client compiled to browser modules. The challenge's WebSocket bridge serves the client and relays messages. Run commands from the submission folder. The examples use the bridge and bot from the surrounding challenge checkout.
+
+On a clean Ubuntu 24.04 machine, the challenge runs `install.sh` once as root. It installs Rust 1.100.1 if Cargo is absent. If you already have Rust, use the matching toolchain for the bundled LLVM profile. Run the remaining commands as a normal user.
+
+Build the server and the two challenge tools once.
+
+```sh
+./build.sh
+(cd ../.. && cargo build --release --locked -p tide-bridge -p tide-bot)
+```
+
+Start the game server in one terminal. It listens on UDP ports 7100 through 7115. The default challenge launch keeps profiles in memory. Set `FOURWINDS_SAVE_DIR` to an absolute path outside the web root before launch to keep progress across restarts.
+
+```sh
+PORT=7100 HOTSPOT_SEED=42 ./run.sh
+```
+
+In another terminal, from the same submission folder, start the bridge and open [the game](http://127.0.0.1:8090/).
+
+```sh
+TIDE_SERVER=127.0.0.1:7100 ../../target/release/tide-bridge \
+  --listen 127.0.0.1:8090 --web web --data data
+```
+
+### Verify a checkout
+
+For conformance, start a fresh server with the same port and seed as above. Keep browser players disconnected and run the bot from the submission folder.
+
+```sh
+../../target/release/tide-bot --mode check --transport udp \
+  --port 7100 --seed 42 --terrain terrain.txt
+```
+
+The committed browser client needs no Node.js installation to play. For development, use Node.js 22.4 or newer and npm. The Rust test suite also uses Node for the shared simulation parity check.
+
+```sh
+npm ci
+npm run check
+npm test
+npm run client
+cargo test --locked
+cargo run --release --locked --manifest-path tools/ninja/validate/Cargo.toml
+```
+
+## How the server handles crowds
+
+- Workers process their own connections and publish positions to a shared spatial index. Every player inhabits the same world, regardless of worker or UDP port.
+- The visibility pass checks nearby cells, updates close players every tick and spreads more distant updates across four ticks. On supported CPUs, AVX-512 filters candidate positions in batches.
+- The packet builder groups visible records into runs and batches UDP I/O on Linux. Profile saves and dojo replay work run outside the main simulation loop.
+- Eight shrine sites have broad, walkable approaches. The spawn sequence leaves the gathering areas and their connecting routes clear. Water and lava still reward exploration away from the route.
+
+## Profile-guided optimization
+
+`build.sh` first compiles the server from source for the host CPU. It then uses [the LLVM profile](pgo/mmo-server.profdata) to guide a second compilation. The profile contains execution counts collected from an instrumented Four Winds server during a multiplayer run on an AWS c6in.2xlarge. It predates the final shrine placement update. Both builds use the checked-in Rust source and the same locked dependencies.
+
+The profile is compiler input. It contains no executable server. The installer pins Rust 1.100.1 to match the recording toolchain. The build uses the profile checksum in the compiler flags so Cargo rebuilds when the profile changes.
+
+On a fresh checkout, `run.sh` selects `target/pgo/release/mmo-server` when available. If the profile is absent or the second compilation fails, it runs `target/release/mmo-server`. Both executables use the same map and gameplay rules.
+
+[Architecture and development](docs/ARCHITECTURE.md) · [Wire protocol and persistence](docs/FOUR-WINDS-PROTOCOL.md) · [Local regression tools](docs/LOCAL-BENCH.md) · [Art and audio credits](art/LICENCES.md)
