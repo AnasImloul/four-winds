@@ -88,10 +88,37 @@ cargo run --release --locked --manifest-path tools/ninja/validate/Cargo.toml
 
 ## How the server handles crowds
 
-- Workers process their own connections and publish positions to a shared spatial index. Every player inhabits the same world, regardless of worker or UDP port.
-- The visibility pass checks nearby cells, updates close players every tick and spreads more distant updates across four ticks. On supported CPUs, AVX-512 filters candidate positions in batches.
-- The server encodes each player’s INFO frame at join and reuses it whenever that player enters another view. The packet builder groups visible records into runs and batches UDP I/O on Linux. Profile saves and dojo replay work run outside the main simulation loop.
-- Eight shrine sites have broad, walkable approaches. The spawn sequence leaves the gathering areas and their connecting routes clear. Water and lava still reward exploration away from the route.
+Everything below is in the checked-in source and runs the same for bots and humans.
+
+**Threading and the tick**
+
+- One worker thread per CPU, each owning its connections and a share of the 16 UDP ports. Workers are pinned to their CPU on Linux (`main.rs`, `clock.rs`).
+- Workers publish positions to one shared spatial index, so every player sees the same world regardless of worker or port. There are no shards or instances.
+- The 20 Hz tick waits with a sleep followed by a short spin, which avoids sleep overshoot (`clock.rs`).
+
+**Visibility and packet building**
+
+- Players within 50 units are updated every tick. Players out to the visibility edge are updated every fourth tick (`view.rs`).
+- On CPUs with AVX-512, candidate distance filtering runs 16 at a time and record copying uses 64-byte moves. Both are chosen by runtime detection (`view.rs`, `packer.rs`).
+- Each player's INFO frame is encoded once at join and reused whenever that player enters another view (`pack.rs`).
+- The packer groups visible records into runs and reserves room for the tick acknowledgement. Segments are 1,395 bytes, which fits a DATA header, a STATE header and 105 records with no padding (`packer.rs`, `net.rs`).
+- Profile saves and dojo replay checks run outside the simulation loop (`saves.rs`, `arcade/`).
+
+**Network I/O** (normal kernel sockets only, `net.rs`)
+
+- `recvmmsg` for receiving, and `sendmmsg` with UDP GSO (`UDP_SEGMENT`) for sending, so each client's datagrams leave as one message.
+- 32 MiB send and receive buffers per socket, backed by `setup.sh` raising `net.core.rmem_max` and `wmem_max`.
+- The DF bit is set on every socket, since our datagrams always fit the MTU.
+- Each worker's sockets are steered onto the NIC transmit queue whose interrupt runs on that worker's CPU, so workers do not contend for each other's queue locks. At startup the server reads `/proc/interrupts` and the per-queue counters, and sends a few tiny probe datagrams to the reserved address 192.0.2.1 to see which queue a socket uses. No client traffic is involved, and it falls back to the kernel's choice if the counters are missing.
+
+**Build**
+
+- Fat LTO, one codegen unit, `panic = abort` and `-C target-cpu=native` (`Cargo.toml`, `build.sh`).
+- Profile-guided optimization, described below.
+
+**Game design that affects load**
+
+- Eight shrine sites have broad, walkable approaches. Spawns follow a Halton sequence that leaves the gathering areas and their connecting routes clear. Water and lava still reward exploration away from the route.
 
 ## Profile-guided optimization
 
